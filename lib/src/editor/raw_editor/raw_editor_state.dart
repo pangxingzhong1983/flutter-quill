@@ -986,6 +986,8 @@ class QuillRawEditorState extends EditorState
 
   @override
   void dispose() {
+    // Closing the connection clears composing synchronously.
+    composingRange.removeListener(_onComposingRangeChanged);
     closeConnectionIfNeeded();
     _keyboardVisibilitySubscription?.cancel();
     HardwareKeyboard.instance.removeHandler(_hardwareKeyboardEvent);
@@ -995,7 +997,6 @@ class QuillRawEditorState extends EditorState
     controller.removeListener(_didChangeTextEditingValueListener);
     if (!widget.config.readOnly) {
       widget.config.focusNode.removeListener(_handleFocusChanged);
-      composingRange.removeListener(_onComposingRangeChanged);
     }
     _cursorCont.dispose();
     if (_clipboardStatus != null) {

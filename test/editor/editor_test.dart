@@ -20,6 +20,108 @@ void main() {
   });
 
   group('QuillEditor', () {
+    group('input connection lifecycle', () {
+      Future<QuillRawEditorState> mountWithInput(
+        WidgetTester tester, {
+        TextRange composing = const TextRange(start: 0, end: 2),
+      }) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: QuillEditor.basic(
+              controller: controller,
+              config: const QuillEditorConfig(),
+            ),
+          ),
+        );
+        await tester.quillGiveFocus(find.byType(QuillEditor));
+        final rawEditor = tester.findRawEditor(find.byType(QuillEditor));
+        expect(rawEditor.hasConnection, isTrue);
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: '拼音\n',
+            selection: const TextSelection.collapsed(offset: 2),
+            composing: composing,
+          ),
+        );
+        await tester.pump();
+        expect(rawEditor.composingRange.value, composing);
+        return rawEditor;
+      }
+
+      for (final composing in [
+        const TextRange(start: 0, end: 2),
+        TextRange.empty,
+      ]) {
+        testWidgets(
+          'disposing input with composing=$composing closes cleanly',
+          (tester) async {
+            final rawEditor = await mountWithInput(
+              tester,
+              composing: composing,
+            );
+            final text = controller.document.toPlainText();
+            final selection = controller.selection;
+            await tester.pumpWidget(const SizedBox.shrink());
+            expect(rawEditor.mounted, isFalse);
+            expect(rawEditor.hasConnection, isFalse);
+            expect(rawEditor.composingRange.value, TextRange.empty);
+            expect(controller.document.toPlainText(), text);
+            expect(controller.selection, selection);
+          },
+        );
+      }
+
+      testWidgets('focus loss clears composing and permits new input', (
+        tester,
+      ) async {
+        final rawEditor = await mountWithInput(tester);
+        rawEditor.widget.config.focusNode.unfocus();
+        await tester.pump();
+        expect(rawEditor.hasConnection, isFalse);
+        expect(rawEditor.composingRange.value, TextRange.empty);
+        expect(controller.document.toPlainText(), '拼音\n');
+        await tester.quillGiveFocus(find.byType(QuillEditor));
+        expect(rawEditor.hasConnection, isTrue);
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '继续\n',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        expect(controller.document.toPlainText(), '继续\n');
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+
+      testWidgets('read-only transition closes and reopens the same editor', (
+        tester,
+      ) async {
+        final rawEditor = await mountWithInput(tester);
+        Future<void> rebuildEditor() => tester.pumpWidget(
+          MaterialApp(
+            home: QuillEditor.basic(
+              controller: controller,
+              focusNode: rawEditor.widget.config.focusNode,
+              scrollController: rawEditor.widget.config.scrollController,
+            ),
+          ),
+        );
+        controller.readOnly = true;
+        await rebuildEditor();
+        expect(tester.findRawEditor(find.byType(QuillEditor)), same(rawEditor));
+        expect(rawEditor.widget.config.readOnly, isTrue);
+        expect(rawEditor.hasConnection, isFalse);
+        expect(rawEditor.composingRange.value, TextRange.empty);
+        expect(controller.document.toPlainText(), '拼音\n');
+        controller.readOnly = false;
+        await rebuildEditor();
+        expect(tester.findRawEditor(find.byType(QuillEditor)), same(rawEditor));
+        expect(rawEditor.widget.config.readOnly, isFalse);
+        expect(rawEditor.hasConnection, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    });
+
     testWidgets('Keyboard entered text is stored in document', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
